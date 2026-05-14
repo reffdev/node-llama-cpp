@@ -27,6 +27,7 @@ import {getChatWrapperSegmentDefinition} from "../../utils/getChatWrapperSegment
 import {jsonDumps} from "../../chatWrappers/utils/jsonDumps.js";
 import {defaultMaxPreloadTokens} from "../LlamaChatSession/utils/LlamaChatSessionPromptCompletionEngine.js";
 import {LlamaLogLevel} from "../../bindings/types.js";
+import {MtmdBitmapInput} from "../../bindings/AddonTypes.js";
 import {
     eraseFirstResponseAndKeepFirstSystemChatContextShiftStrategy
 } from "./utils/contextShiftStrategies/eraseFirstResponseAndKeepFirstSystemChatContextShiftStrategy.js";
@@ -382,7 +383,14 @@ export type LLamaChatGenerateResponseOptions<Functions extends ChatModelFunction
      *
      * Defaults to `false`.
      */
-    abortOnNonText?: boolean
+    abortOnNonText?: boolean,
+
+    /**
+     * @internal
+     * Multimodal images to embed via evalChunks before token generation.
+     * Passed internally by LlamaChatSession when the prompt contains image content parts.
+     */
+    _images?: MtmdBitmapInput[]
 } & ({
     grammar?: LlamaGrammar,
     functions?: never,
@@ -633,14 +641,19 @@ export class LlamaChat {
             contextShift = defaultContextShiftOptions,
             customStopTriggers,
             abortOnNonText = false,
+            _images,
             lastEvaluationContextWindow: {
                 history: lastEvaluationContextWindowHistory,
                 minimumOverlapPercentageToPreventContextShift = 0.5
             } = {}
         } = options;
 
+        const lastUserText = findLastUserMessageInChatHistory(history)?.text ?? "";
+        const lastUserTextString = typeof lastUserText === "string"
+            ? lastUserText
+            : lastUserText.filter((p) => p.type === "text").map((p) => (p as {type: "text", text: string}).text).join("");
         this.sequence.tokenPredictor?.updateInputTokens?.(
-            this.model.tokenize(findLastUserMessageInChatHistory(history)?.text ?? "")
+            this.model.tokenize(lastUserTextString)
         );
         const generateResponseState = new GenerateResponseState<Functions>(
             this,
@@ -673,6 +686,7 @@ export class LlamaChat {
                 maxParallelFunctionCalls,
                 contextShift,
                 customStopTriggers,
+                _images,
                 abortOnNonText,
                 lastEvaluationContextWindow: {
                     history: lastEvaluationContextWindowHistory,
@@ -1288,11 +1302,18 @@ function getLastModelMessageFullResponseFromChatHistory(chatHistory: ChatHistory
     return lastModelResponseItem.response;
 }
 
-function getLastUserTextFromChatHistory(chatHistory: readonly ChatHistoryItem[]) {
+function getLastUserTextFromChatHistory(chatHistory: readonly ChatHistoryItem[]): string {
     if (chatHistory.length === 0 || chatHistory[chatHistory.length - 1]!.type !== "user")
         return "";
 
-    return (chatHistory[chatHistory.length - 1] as ChatUserMessage).text;
+    const text = (chatHistory[chatHistory.length - 1] as ChatUserMessage).text;
+    if (typeof text === "string")
+        return text;
+
+    return text
+        .filter((p): p is {type: "text", text: string} => p.type === "text")
+        .map((p) => p.text)
+        .join("");
 }
 
 function setLastUserTextInChatHistory(chatHistory: readonly ChatHistoryItem[], userText: string) {
@@ -1723,6 +1744,8 @@ class GenerateResponseState<const Functions extends ChatModelFunctions | undefin
     private readonly contextShift: LLamaChatGenerateResponseOptions<Functions>["contextShift"];
     private readonly customStopTriggers: LLamaChatGenerateResponseOptions<Functions>["customStopTriggers"];
     public readonly abortOnNonText: boolean;
+    private readonly images: MtmdBitmapInput[] | undefined;
+    public imagePromptText: string | undefined;
     private readonly minimumOverlapPercentageToPreventContextShift: Exclude<Exclude<LLamaChatGenerateResponseOptions<Functions>["lastEvaluationContextWindow"], undefined>["minimumOverlapPercentageToPreventContextShift"], undefined>;
 
     public readonly functionsEnabled: boolean;
@@ -1844,6 +1867,7 @@ class GenerateResponseState<const Functions extends ChatModelFunctions | undefin
             contextShift = defaultContextShiftOptions,
             customStopTriggers,
             abortOnNonText,
+            _images,
             lastEvaluationContextWindow: {
                 history: lastEvaluationContextWindowHistory,
                 minimumOverlapPercentageToPreventContextShift = 0.5
@@ -1879,6 +1903,7 @@ class GenerateResponseState<const Functions extends ChatModelFunctions | undefin
         this.contextShift = contextShift;
         this.customStopTriggers = customStopTriggers;
         this.abortOnNonText = abortOnNonText ?? false;
+        this.images = (_images != null && _images.length > 0) ? _images : undefined;
         this.minimumOverlapPercentageToPreventContextShift = minimumOverlapPercentageToPreventContextShift;
 
         this.functionsEnabled = (this.functions != null && Object.keys(this.functions).length > 0);
@@ -2366,6 +2391,19 @@ class GenerateResponseState<const Functions extends ChatModelFunctions | undefin
             if (removeRawFromHistory && !this.noRawInResolvedHistory) {
                 this.noRawInResolvedHistory = true;
                 this.resolvedHistory = this.resolvedHistory.map(removeRawFromHistoryItem);
+            }
+
+            // When images are present, compute the prompt text for evalChunks
+            if (this.images != null && this.images.length > 0) {
+                const contextState = this.chatWrapper.generateContextState({
+                    chatHistory: contextWindowHistory,
+                    availableFunctions: this.functionsEnabled ? this.functions : undefined,
+                    documentFunctionParams: this.documentFunctionParams
+                });
+                this.imagePromptText = contextState.contextText.values
+                    .filter((v): v is string => !(v instanceof SpecialToken))
+                    .map((v) => v.toString())
+                    .join("");
             }
         }
 
@@ -3165,6 +3203,47 @@ class GenerateResponseState<const Functions extends ChatModelFunctions | undefin
     }
 
     public async alignCurrentSequenceStateWithCurrentTokens() {
+        // When images are present, use evalChunks to load the full context with image embeddings
+        if (this.images != null && this.images.length > 0 && this.imagePromptText != null) {
+            const mmproj = this.llamaChat.model.mmproj;
+            if (mmproj == null)
+                throw new Error(
+                    "No multimodal projector available. Load the model with `mmprojPath` to use image inputs."
+                );
+
+            const seq = this.llamaChat.sequence;
+
+            // Clear any existing sequence state
+            if (seq.nextTokenIndex > 0) {
+                await seq.eraseContextTokenRanges([{
+                    start: 0,
+                    end: seq.nextTokenIndex
+                }]);
+            }
+
+            // Use evalChunks to decode the full prompt (text + image embeddings) into the KV cache
+            const nPast = await mmproj.evalChunks(
+                this.llamaChat.context,
+                this.imagePromptText,
+                this.images,
+                0,
+                seq._internalSequenceId
+            );
+
+            // Sync the sequence state to match what evalChunks loaded
+            const tokenized = this.llamaChat.model.tokenize(this.imagePromptText);
+            seq._syncStateFromExternalEval(tokenized, nPast);
+
+            // Nothing left to evaluate — evalChunks already loaded everything
+            this.tokens = [];
+
+            // Clear images so subsequent calls (e.g. after context shift) use the normal path
+            (this as unknown as {images: MtmdBitmapInput[] | undefined}).images = undefined;
+            this.imagePromptText = undefined;
+
+            return;
+        }
+
         if (this.tokens.length === 1 && this.llamaChat.sequence.nextTokenIndex !== 0) {
             await this.llamaChat.sequence.eraseContextTokenRanges([{
                 start: 0,
@@ -3219,7 +3298,8 @@ class GenerateResponseState<const Functions extends ChatModelFunctions | undefin
 
         this.currentIterationReplacementToken = undefined;
         this.restartEvaluationIterator = false;
-        this.evaluationIterator = this.llamaChat.sequence.evaluate(this.tokens, removeNullFields({
+
+        const evalOptions = removeNullFields({
             temperature: this.temperature,
             minP: this.minP,
             topK: this.topK,
@@ -3243,7 +3323,9 @@ class GenerateResponseState<const Functions extends ChatModelFunctions | undefin
             tokenBias: this.tokenBias,
             evaluationPriority: this.evaluationPriority,
             yieldEogToken: true
-        }));
+        });
+
+        this.evaluationIterator = this.llamaChat.sequence.evaluate(this.tokens, evalOptions);
     }
 
     public async iterateEvaluation() {
@@ -3254,7 +3336,8 @@ class GenerateResponseState<const Functions extends ChatModelFunctions | undefin
         this.generatedTokens++;
 
         if ((this.currentIteration != null && this.currentIteration?.done !== true) || this.pendingPartialTokens.length !== 0) {
-            this.currentToken = this.currentIteration?.value ?? undefined;
+            this.currentToken = (this.currentIteration?.value as Token | undefined) ?? undefined;
+
             this.currentTokens = this.currentToken != null
                 ? this.pendingPartialTokens.length === 0
                     ? [this.currentToken]

@@ -68,8 +68,8 @@ describe("mtmd", () => {
 
             expect(result.chunks.length).toBeGreaterThanOrEqual(2);
 
-            const textChunks = result.chunks.filter(c => c.type === "text");
-            const imageChunks = result.chunks.filter(c => c.type === "image");
+            const textChunks = result.chunks.filter((c) => c.type === "text");
+            const imageChunks = result.chunks.filter((c) => c.type === "image");
 
             expect(textChunks.length).toBeGreaterThanOrEqual(1);
             expect(imageChunks.length).toBe(1);
@@ -106,7 +106,7 @@ describe("mtmd", () => {
                 [{fileData: pngBytes}]
             );
 
-            const imageChunks = result.chunks.filter(c => c.type === "image");
+            const imageChunks = result.chunks.filter((c) => c.type === "image");
             expect(imageChunks.length).toBe(1);
             expect(imageChunks[0]!.embeddings).toBeDefined();
 

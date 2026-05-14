@@ -36,22 +36,22 @@ export class LlamaMmproj {
         });
     }
 
-    get disposed(): boolean {
+    public get disposed(): boolean {
         return this._disposed;
     }
 
     /** Whether the loaded projector supports vision (image) input. */
-    get supportsVision(): boolean {
+    public get supportsVision(): boolean {
         return this._addonMtmd.supportsVision;
     }
 
     /** Whether the loaded projector supports audio input. */
-    get supportsAudio(): boolean {
+    public get supportsAudio(): boolean {
         return this._addonMtmd.supportsAudio;
     }
 
     /** The file path of the loaded mmproj file. */
-    get filePath(): string {
+    public get filePath(): string {
         return this._addonMtmd.filePath;
     }
 
@@ -74,7 +74,7 @@ export class LlamaMmproj {
      * and custom integration; for end-to-end evaluation use
      * {@link evalChunks} instead.
      */
-    async tokenize(
+    public async tokenize(
         text: string,
         bitmaps: MtmdBitmapInput[],
         options?: MtmdTokenizeOptions
@@ -92,7 +92,7 @@ export class LlamaMmproj {
      * KV cache state will be out of sync. Use {@link tokenize} instead for
      * integration with `LlamaContext`'s managed batch pipeline.
      */
-    async evalChunks(
+    public async evalChunks(
         context: LlamaContext,
         text: string,
         bitmaps: MtmdBitmapInput[],
@@ -124,7 +124,7 @@ export class LlamaMmproj {
     }
 
     /** @internal */
-    static _create(addonMtmd: AddonMtmd): LlamaMmproj {
+    public static _create(addonMtmd: AddonMtmd): LlamaMmproj {
         return new LlamaMmproj(addonMtmd);
     }
 }

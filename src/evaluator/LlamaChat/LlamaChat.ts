@@ -387,8 +387,6 @@ export type LLamaChatGenerateResponseOptions<Functions extends ChatModelFunction
 
     /**
      * @internal
-     * Multimodal images to embed via evalChunks before token generation.
-     * Passed internally by LlamaChatSession when the prompt contains image content parts.
      */
     _images?: MtmdBitmapInput[]
 } & ({
@@ -651,7 +649,8 @@ export class LlamaChat {
         const lastUserText = findLastUserMessageInChatHistory(history)?.text ?? "";
         const lastUserTextString = typeof lastUserText === "string"
             ? lastUserText
-            : lastUserText.filter((p) => p.type === "text").map((p) => (p as {type: "text", text: string}).text).join("");
+            : lastUserText.filter((p) => p.type === "text").map((p) => (p as {type: "text", text: string}).text)
+                .join("");
         this.sequence.tokenPredictor?.updateInputTokens?.(
             this.model.tokenize(lastUserTextString)
         );

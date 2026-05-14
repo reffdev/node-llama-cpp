@@ -667,7 +667,9 @@ export class LlamaChatSession {
      * @param prompt
      * @param [options]
      */
-    public async promptWithMeta<const Functions extends ChatSessionModelFunctions | undefined = undefined>(prompt: string | ChatUserContentPart[], {
+    public async promptWithMeta<
+        const Functions extends ChatSessionModelFunctions | undefined = undefined
+    >(prompt: string | ChatUserContentPart[], {
         functions,
         documentFunctionParams,
         maxParallelFunctionCalls,

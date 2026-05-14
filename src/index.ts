@@ -102,6 +102,7 @@ import {
 import {
     type ChatHistoryItem, type ChatModelFunctionCall, type ChatModelSegmentType, type ChatModelSegment, type ChatModelFunctions,
     type ChatModelResponse, type ChatSessionModelFunction, type ChatSessionModelFunctions, type ChatSystemMessage, type ChatUserMessage,
+    type ChatImageInput, type ChatUserContentPart, chatUserMessageTextToString,
     type Token, type Tokenizer, type Detokenizer, isChatModelResponseFunctionCall, isChatModelResponseSegment,
     type LLamaContextualRepeatPenalty, type ChatWrapperSettings, type ChatWrapperSettingsSegment,
     type ChatWrapperGenerateContextStateOptions, type ChatWrapperGeneratedContextState, type ChatWrapperGeneratedPrefixTriggersContextState,
@@ -290,6 +291,9 @@ export {
     type ChatSessionModelFunctions,
     type ChatSystemMessage,
     type ChatUserMessage,
+    type ChatImageInput,
+    type ChatUserContentPart,
+    chatUserMessageTextToString,
     type Token,
     type Tokenizer,
     type Detokenizer,

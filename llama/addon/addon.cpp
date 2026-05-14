@@ -2,6 +2,7 @@
 #include "AddonGgufMetadata.h"
 #include "AddonModel.h"
 #include "AddonModelLora.h"
+#include "AddonMtmd.h"
 #include "AddonGrammar.h"
 #include "AddonGrammarEvaluationState.h"
 #include "AddonSampler.h"
@@ -316,6 +317,9 @@ Napi::Object registerCallback(Napi::Env env, Napi::Object exports) {
     AddonGgufMetadata::init(exports);
     AddonModel::init(exports);
     AddonModelLora::init(exports);
+#ifdef NLC_HAS_MTMD
+    AddonMtmd::init(exports);
+#endif
     AddonGrammar::init(exports);
     AddonGrammarEvaluationState::init(exports);
     AddonContext::init(exports);
